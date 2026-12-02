@@ -1,0 +1,45 @@
+{
+  "result": {
+    "returnCode": 200,
+    "reasonCode": 1,
+    "messageText": "Ba????ar????l????"
+  },
+  "accounts": [
+    {
+      "balances": [
+        {
+          "type": "Balance",
+          "Amount": "9995559.34"
+        },
+        {
+          "type": "BlockedAmount",
+          "Amount": "0.00"
+        },
+        {
+          "type": "AvailableBalance",
+          "Amount": "9995559.34"
+        },
+        {
+          "type": "CreditLimit",
+          "Amount": "0.00"
+        },
+        {
+          "type": "AvailableBalanceWithCredit",
+          "Amount": "9995559.34"
+        }
+      ],
+      "customerNum": 45245447,
+      "productName": "",
+      "accountType": "A",
+      "accountMainType": "M",
+      "accountSubType": "S",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "IBAN": "TR620006200029500006291296",
+      "currencyCode": "TL ",
+      "accountInstanceId": "2020-09-25T14:26:53.377406",
+      "lastActivityDate": "2020-11-26",
+      "status": "A"
+    }
+  ]
+}

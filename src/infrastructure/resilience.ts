@@ -1,5 +1,6 @@
 import {
   BankAdapterError,
+  BankSchemaMismatchError,
   CircuitOpenError,
   ConfigurationError,
   DomainError,
@@ -64,7 +65,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isNonRetryableError(error: unknown): boolean {
   if (
     error instanceof CircuitOpenError ||
-    error instanceof ConfigurationError
+    error instanceof ConfigurationError ||
+    error instanceof BankSchemaMismatchError
   ) {
     return true;
   }

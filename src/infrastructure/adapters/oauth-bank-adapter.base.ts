@@ -7,10 +7,12 @@ import type {
 } from '../../domain/models.js';
 import {
   BankAdapterError,
+  BankSchemaMismatchError,
   CircuitOpenError,
   ConfigurationError,
   DomainError,
   RateLimitError,
+  type BankProviderStage,
   type SafeErrorJSON,
 } from '../../domain/errors.js';
 import type {
@@ -23,7 +25,11 @@ import {
   withTimeout,
 } from '../resilience.js';
 import { Logger } from '../observability/logger.js';
-import { sanitizeData, sanitizeText } from '../security/sanitizer.js';
+import {
+  sanitizeData,
+  sanitizeText,
+  sanitizeUntrustedText,
+} from '../security/sanitizer.js';
 
 export interface OAuthAdapterConfig {
   clientId: string;
@@ -38,13 +44,54 @@ export interface OAuthAdapterConfig {
   enableMockMode: boolean;
 }
 
-type ProviderRequestStage = 'oauth_token' | 'bank_api';
+type ProviderRequestStage = BankProviderStage;
+
+type ProviderErrorField =
+  | 'code'
+  | 'info'
+  | 'returnCode'
+  | 'reasonCode'
+  | 'messageText'
+  | 'error'
+  | 'error_description';
+
+/**
+ * The only provider error fields that may leave the adapter. Everything else
+ * in a provider error body (PII, raw bodies, stack traces, nested objects) is
+ * dropped. Fields are read from the body root or from its `result` object.
+ */
+const PROVIDER_ERROR_ALLOWLIST: Readonly<
+  Record<'gateway' | 'service' | 'oauth', readonly ProviderErrorField[]>
+> = Object.freeze({
+  gateway: ['code', 'info'],
+  service: ['returnCode', 'reasonCode', 'messageText'],
+  oauth: ['error', 'error_description'],
+});
+
+const PROVIDER_ERROR_FIELDS: readonly ProviderErrorField[] = [
+  ...PROVIDER_ERROR_ALLOWLIST.gateway,
+  ...PROVIDER_ERROR_ALLOWLIST.service,
+  ...PROVIDER_ERROR_ALLOWLIST.oauth,
+];
+
+const UNTRUSTED_TEXT_FIELDS: ReadonlySet<ProviderErrorField> = new Set<ProviderErrorField>([
+  'info',
+  'messageText',
+  'error_description',
+]);
+
+const MAX_PROVIDER_ERROR_CODE_LENGTH = 128;
+const MAX_PROVIDER_ERROR_TEXT_LENGTH = 512;
+
+export type ProviderErrorSummary = Partial<
+  Record<ProviderErrorField, string | number>
+>;
 
 interface ProviderResponseDetails {
   stage: ProviderRequestStage;
   statusCode: number;
   statusText: string;
-  body: unknown;
+  providerError: ProviderErrorSummary | undefined;
   retryAfterMs?: number;
 }
 
@@ -52,7 +99,7 @@ interface DetailedSafeErrorJSON extends SafeErrorJSON {
   stage: ProviderRequestStage;
   providerStatusCode?: number;
   providerStatusText?: string;
-  providerError?: unknown;
+  providerError?: ProviderErrorSummary;
   retryAfterMs?: number;
 }
 
@@ -96,7 +143,7 @@ class DetailedBankAdapterError extends BankAdapterError {
     public readonly stage: ProviderRequestStage,
     public readonly providerStatusCode?: number,
     public readonly providerStatusText?: string,
-    public readonly providerError?: unknown,
+    public readonly providerError?: ProviderErrorSummary,
   ) {
     super(providerId, correlationId);
     this.message =
@@ -130,7 +177,7 @@ class DetailedRateLimitError extends RateLimitError {
     public readonly stage: ProviderRequestStage,
     public readonly providerStatusCode: number,
     public readonly providerStatusText: string,
-    public readonly providerError: unknown,
+    public readonly providerError: ProviderErrorSummary | undefined,
   ) {
     super(retryAfterMs, correlationId);
   }
@@ -141,20 +188,24 @@ class DetailedRateLimitError extends RateLimitError {
       stage: this.stage,
       providerStatusCode: this.providerStatusCode,
       providerStatusText: this.providerStatusText,
-      providerError: this.providerError,
+      ...(this.providerError === undefined
+        ? {}
+        : { providerError: this.providerError }),
       retryAfterMs: this.retryAfterMs,
     };
   }
 }
 
 const MAX_PROVIDER_ERROR_BODY_LENGTH = 8_192;
-const SENSITIVE_PROVIDER_FIELD =
-  /(?:client[_-]?id|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|password|passcode|credential|username|user[_-]?id|api[_-]?key)/i;
 const LABELED_SECRET_PATTERN =
   /((?:client[_-]?id|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|password|passcode|credential|username|user[_-]?id|api[_-]?key)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && !Array.isArray(value);
 }
 
 function getRetryAfterMs(response: Response): number {
@@ -268,7 +319,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
             error.details.stage,
             error.details.statusCode,
             error.details.statusText,
-            error.details.body,
+            error.details.providerError,
           );
           this.logProviderFailure(rateLimitError);
           throw rateLimitError;
@@ -280,7 +331,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
           error.details.stage,
           error.details.statusCode,
           error.details.statusText,
-          error.details.body,
+          error.details.providerError,
         );
         this.logProviderFailure(adapterError);
         throw adapterError;
@@ -321,6 +372,17 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       providerId: this.providerId,
       error: sanitizeData(error.toSafeJSON()),
     });
+  }
+
+  /**
+   * Creates the error that adapters must throw when a provider payload does
+   * not match the expected schema.
+   */
+  protected schemaMismatch(
+    correlationId?: string,
+    stage: ProviderRequestStage = 'bank_api',
+  ): BankSchemaMismatchError {
+    return new BankSchemaMismatchError(this.providerId, correlationId, stage);
   }
 
   public listAccounts(
@@ -546,7 +608,13 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       const payload: unknown = await response.json();
       return payload as T;
     } catch {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw new BankSchemaMismatchError(
+        this.providerId,
+        correlationId,
+        'bank_api',
+        response.status,
+        this.redactSecretText(sanitizeText(response.statusText), [token]),
+      );
     }
   }
 
@@ -628,14 +696,22 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     }
 
     let payload: unknown;
+    const tokenSchemaMismatch = (): BankSchemaMismatchError =>
+      new BankSchemaMismatchError(
+        this.providerId,
+        correlationId,
+        'oauth_token',
+        response.status,
+        this.redactSecretText(sanitizeText(response.statusText), []),
+      );
     try {
       payload = await response.json();
     } catch {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw tokenSchemaMismatch();
     }
 
     if (!isRecord(payload)) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw tokenSchemaMismatch();
     }
 
     const accessToken = payload.access_token;
@@ -647,7 +723,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       !Number.isFinite(expiresIn) ||
       expiresIn <= 0
     ) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw tokenSchemaMismatch();
     }
 
     const safetyMarginMs = Math.min(30_000, Math.floor(expiresIn * 100));
@@ -670,7 +746,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       rawBody = '[Response body could not be read]';
     }
 
-    const body = this.sanitizeProviderBody(rawBody, additionalSecrets);
+    const providerError = this.extractProviderError(rawBody, additionalSecrets);
     const statusText = this.redactSecretText(
       sanitizeText(response.statusText),
       additionalSecrets,
@@ -679,54 +755,72 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       stage,
       statusCode: response.status,
       statusText,
-      body,
+      providerError,
     };
   }
 
-  private sanitizeProviderBody(
+  private extractProviderError(
     rawBody: string,
     additionalSecrets: readonly string[],
-  ): unknown {
-    const boundedBody = rawBody.slice(0, MAX_PROVIDER_ERROR_BODY_LENGTH);
-    let parsedBody: unknown = boundedBody;
-
+  ): ProviderErrorSummary | undefined {
+    let parsedBody: unknown;
     try {
-      parsedBody = JSON.parse(boundedBody) as unknown;
+      parsedBody = JSON.parse(
+        rawBody.slice(0, MAX_PROVIDER_ERROR_BODY_LENGTH),
+      ) as unknown;
     } catch {
-      parsedBody = boundedBody;
+      return undefined;
     }
 
-    return this.redactKnownSecrets(
-      sanitizeData(parsedBody),
-      additionalSecrets,
-    );
+    if (!isPlainRecord(parsedBody)) {
+      return undefined;
+    }
+
+    const nestedResult = isPlainRecord(parsedBody.result)
+      ? parsedBody.result
+      : undefined;
+    const summary: ProviderErrorSummary = {};
+    for (const field of PROVIDER_ERROR_FIELDS) {
+      const value =
+        this.toAllowlistedValue(field, parsedBody[field], additionalSecrets) ??
+        (nestedResult === undefined
+          ? undefined
+          : this.toAllowlistedValue(
+              field,
+              nestedResult[field],
+              additionalSecrets,
+            ));
+      if (value !== undefined) {
+        summary[field] = value;
+      }
+    }
+
+    return Object.keys(summary).length === 0 ? undefined : summary;
   }
 
-  private redactKnownSecrets(
+  private toAllowlistedValue(
+    field: ProviderErrorField,
     value: unknown,
     additionalSecrets: readonly string[],
-  ): unknown {
-    if (typeof value === 'string') {
-      return this.redactSecretText(sanitizeText(value), additionalSecrets);
+  ): string | number | undefined {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? value : undefined;
+    }
+    if (typeof value !== 'string') {
+      return undefined;
     }
 
-    if (Array.isArray(value)) {
-      return value.map((item) =>
-        this.redactKnownSecrets(item, additionalSecrets),
-      );
-    }
-
-    if (isRecord(value)) {
-      const sanitized: Record<string, unknown> = {};
-      for (const [key, nestedValue] of Object.entries(value)) {
-        sanitized[key] = SENSITIVE_PROVIDER_FIELD.test(key)
-          ? '[REDACTED]'
-          : this.redactKnownSecrets(nestedValue, additionalSecrets);
-      }
-      return sanitized;
-    }
-
-    return value;
+    const neutralized = sanitizeUntrustedText(
+      value,
+      UNTRUSTED_TEXT_FIELDS.has(field)
+        ? MAX_PROVIDER_ERROR_TEXT_LENGTH
+        : MAX_PROVIDER_ERROR_CODE_LENGTH,
+    );
+    const safeValue = this.redactSecretText(
+      sanitizeText(neutralized),
+      additionalSecrets,
+    );
+    return safeValue.length === 0 ? undefined : safeValue;
   }
 
   private redactSecretText(

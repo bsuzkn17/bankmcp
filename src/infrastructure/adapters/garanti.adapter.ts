@@ -201,7 +201,7 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
 
     const response = await this.requestGet<unknown>('/accounts', undefined, correlationId);
     if (!Array.isArray(response) || !response.every(isGarantiRawAccount)) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw this.schemaMismatch(correlationId);
     }
 
     return response.map((account) => this.normalizeAccount(account));
@@ -225,7 +225,7 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       correlationId,
     );
     if (!isGarantiRawAccount(response)) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw this.schemaMismatch(correlationId);
     }
 
     return this.normalizeAccount(response);
@@ -252,7 +252,7 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       correlationId,
     );
     if (!isGarantiRawBalance(response)) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw this.schemaMismatch(correlationId);
     }
 
     return {
@@ -285,7 +285,7 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       correlationId,
     );
     if (!Array.isArray(response) || !response.every(isGarantiRawTransaction)) {
-      throw new BankAdapterError(this.providerId, correlationId);
+      throw this.schemaMismatch(correlationId);
     }
 
     return response.map((transaction) =>
