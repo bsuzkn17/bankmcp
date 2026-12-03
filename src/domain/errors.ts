@@ -112,6 +112,42 @@ export class BankSchemaMismatchError extends BankAdapterError {
   }
 }
 
+export interface BankRedirectErrorJSON extends SafeErrorJSON {
+  stage: BankProviderStage;
+  providerStatusCode: number;
+  locationHost?: string;
+}
+
+/**
+ * Raised when a bank provider responds with an HTTP 3xx redirect.
+ * Redirects are never followed and response bodies are never read.
+ */
+export class BankRedirectError extends BankAdapterError {
+  public constructor(
+    providerId: string,
+    correlationId: string | undefined,
+    public readonly stage: BankProviderStage,
+    public readonly providerStatusCode: number,
+    public readonly locationHost?: string,
+  ) {
+    super(providerId, correlationId, {
+      code: 'BANK_REDIRECT_ERROR',
+      message: 'The bank provider returned an unexpected redirect response.',
+    });
+  }
+
+  public override toSafeJSON(): BankRedirectErrorJSON {
+    return {
+      ...super.toSafeJSON(),
+      stage: this.stage,
+      providerStatusCode: this.providerStatusCode,
+      ...(this.locationHost === undefined
+        ? {}
+        : { locationHost: this.locationHost }),
+    };
+  }
+}
+
 export class RateLimitError extends DomainError {
   public constructor(
     public readonly retryAfterMs: number,

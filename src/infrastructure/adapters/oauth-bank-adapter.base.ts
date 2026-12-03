@@ -7,6 +7,7 @@ import type {
 } from '../../domain/models.js';
 import {
   BankAdapterError,
+  BankRedirectError,
   BankSchemaMismatchError,
   CircuitOpenError,
   ConfigurationError,
@@ -42,6 +43,12 @@ export interface OAuthAdapterConfig {
   failureThreshold: number;
   resetTimeoutMs: number;
   enableMockMode: boolean;
+  singleUseToken?: boolean;
+  readOnlyPostPaths?: readonly string[];
+}
+
+export interface ReadOnlyPostOptions {
+  headers?: Readonly<Record<string, string>>;
 }
 
 type ProviderRequestStage = BankProviderStage;
@@ -223,6 +230,26 @@ function getRetryAfterMs(response: Response): number {
   return Number.isNaN(retryAt) ? 0 : Math.max(retryAt - Date.now(), 0);
 }
 
+function extractLocationHost(
+  location: string | null,
+  requestUrl: string | URL,
+): string | undefined {
+  if (location === null || location.trim().length === 0) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(location.trim(), requestUrl);
+    return parsed.host.length > 0 ? parsed.host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasTraversalSegment(path: string): boolean {
+  return path.split('/').some((segment) => segment === '.' || segment === '..');
+}
+
 export abstract class OAuthBankAdapterBase implements IBankAdapter {
   public readonly capabilities: AdapterCapabilities =
     Object.freeze<AdapterCapabilities>({
@@ -236,6 +263,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
 
   #cachedToken: { value: string; expiresAt: number } | null = null;
   #tokenRequest: Promise<string> | null = null;
+  readonly #readOnlyPostPaths: ReadonlySet<string>;
 
   private readonly circuitBreaker: CircuitBreaker;
 
@@ -245,6 +273,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     protected readonly config: OAuthAdapterConfig,
     protected readonly logger: Logger = new Logger(),
   ) {
+    this.#readOnlyPostPaths = new Set(config.readOnlyPostPaths ?? []);
     this.circuitBreaker = new CircuitBreaker(
       providerId,
       config.failureThreshold,
@@ -279,6 +308,30 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     correlationId?: string,
   ): Promise<T> {
     const url = this.createApiUrl(path, query);
+    return this.executeApiRequest(
+      () => this.performGet<T>(url, correlationId),
+      correlationId,
+    );
+  }
+
+  protected async requestReadOnlyPost<T>(
+    path: string,
+    body: unknown,
+    correlationId?: string,
+    options?: ReadOnlyPostOptions,
+  ): Promise<T> {
+    const url = this.createReadOnlyPostUrl(path, correlationId);
+    const serializedBody = this.serializeJsonBody(body, correlationId);
+    return this.executeApiRequest(
+      () => this.performPost<T>(url, serializedBody, options, correlationId),
+      correlationId,
+    );
+  }
+
+  private async executeApiRequest<T>(
+    operation: () => Promise<T>,
+    correlationId?: string,
+  ): Promise<T> {
     let tokenRefreshed = false;
 
     try {
@@ -287,17 +340,20 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
           withRetry(
             async () => {
               try {
-                return await this.performGet<T>(url, correlationId);
+                return await operation();
               } catch (error: unknown) {
                 if (
                   error instanceof UnauthorizedResponseError &&
                   !tokenRefreshed
                 ) {
                   tokenRefreshed = true;
-                  if (this.#cachedToken?.value === error.rejectedToken) {
+                  if (
+                    this.config.singleUseToken !== true &&
+                    this.#cachedToken?.value === error.rejectedToken
+                  ) {
                     this.#cachedToken = null;
                   }
-                  return this.performGet<T>(url, correlationId);
+                  return operation();
                 }
                 throw error;
               }
@@ -306,9 +362,10 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
           ),
         correlationId,
         (error) =>
-          error instanceof ProviderTransportError ||
-          (error instanceof ProviderResponseError &&
-            (error.statusCode === 429 || error.statusCode >= 500)),
+          !(error instanceof BankRedirectError) &&
+          (error instanceof ProviderTransportError ||
+            (error instanceof ProviderResponseError &&
+              (error.statusCode === 429 || error.statusCode >= 500))),
       );
     } catch (error: unknown) {
       if (error instanceof ProviderResponseError) {
@@ -345,6 +402,11 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
         );
         this.logProviderFailure(adapterError);
         throw adapterError;
+      }
+
+      if (error instanceof BankRedirectError) {
+        this.logProviderFailure(error);
+        throw error;
       }
 
       if (
@@ -561,22 +623,123 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     return url;
   }
 
-  private async performGet<T>(
+  private endpointNotAllowed(correlationId?: string): BankAdapterError {
+    return new BankAdapterError(this.providerId, correlationId, {
+      code: 'BANK_ENDPOINT_NOT_ALLOWED',
+      message: 'The requested bank endpoint is not allowed.',
+    });
+  }
+
+  private createReadOnlyPostUrl(path: string, correlationId?: string): URL {
+    if (
+      path.length === 0 ||
+      !this.#readOnlyPostPaths.has(path) ||
+      !path.startsWith('/') ||
+      path.startsWith('//') ||
+      /^[a-z][a-z\d+.-]*:/i.test(path) ||
+      path.includes('?') ||
+      path.includes('#') ||
+      path.includes('\\') ||
+      hasTraversalSegment(path)
+    ) {
+      throw this.endpointNotAllowed(correlationId);
+    }
+
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(path);
+    } catch {
+      throw this.endpointNotAllowed(correlationId);
+    }
+
+    if (
+      decodedPath.includes('?') ||
+      decodedPath.includes('#') ||
+      decodedPath.includes('\\') ||
+      hasTraversalSegment(decodedPath) ||
+      /(?:transfer|payment|wire|send|card-mutation)/i.test(decodedPath)
+    ) {
+      throw this.endpointNotAllowed(correlationId);
+    }
+
+    const baseUrl = new URL(this.config.baseUrl);
+    if (!baseUrl.pathname.endsWith('/')) {
+      baseUrl.pathname += '/';
+    }
+
+    const url = new URL(path.replace(/^\/+/, ''), baseUrl);
+    if (
+      url.origin !== baseUrl.origin ||
+      !url.pathname.startsWith(baseUrl.pathname) ||
+      url.search.length > 0 ||
+      url.hash.length > 0
+    ) {
+      throw this.endpointNotAllowed(correlationId);
+    }
+
+    return url;
+  }
+
+  private serializeJsonBody(body: unknown, correlationId?: string): string {
+    try {
+      const serialized = JSON.stringify(body === undefined ? {} : body);
+      if (typeof serialized !== 'string') {
+        throw new Error('Request body could not be serialized.');
+      }
+      return serialized;
+    } catch {
+      throw this.endpointNotAllowed(correlationId);
+    }
+  }
+
+  private performGet<T>(url: URL, correlationId?: string): Promise<T> {
+    return this.performApiRequest<T>(url, { method: 'GET' }, correlationId);
+  }
+
+  private performPost<T>(
     url: URL,
+    body: string,
+    options: ReadOnlyPostOptions | undefined,
+    correlationId?: string,
+  ): Promise<T> {
+    return this.performApiRequest<T>(
+      url,
+      {
+        method: 'POST',
+        body,
+        ...(options?.headers === undefined ? {} : { headers: options.headers }),
+      },
+      correlationId,
+    );
+  }
+
+  private async performApiRequest<T>(
+    url: URL,
+    request: {
+      method: 'GET' | 'POST';
+      body?: string;
+      headers?: Readonly<Record<string, string>>;
+    },
     correlationId?: string,
   ): Promise<T> {
     const token = await this.getAccessToken(correlationId);
+    const headers = new Headers(request.headers);
+    headers.set('Accept', 'application/json');
+    if (request.method === 'POST') {
+      headers.set('Content-Type', 'application/json');
+    }
+    headers.set('Authorization', `Bearer ${token}`);
+
     let response: Response;
     try {
       response = await withTimeout(
         (signal: AbortSignal) =>
           fetch(url, {
-            method: 'GET',
+            method: request.method,
+            redirect: 'manual',
             signal,
-            headers: {
-              Accept: 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
+            headers,
+            ...(request.body === undefined ? {} : { body: request.body }),
           }),
         this.config.timeoutMs,
         this.providerId,
@@ -584,6 +747,17 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       );
     } catch {
       throw new ProviderTransportError('bank_api');
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new BankRedirectError(
+        this.providerId,
+        correlationId,
+        'bank_api',
+        response.status,
+        extractLocationHost(response.headers.get('location'), url),
+      );
     }
 
     if (response.status === 401) {
@@ -619,6 +793,10 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
   }
 
   private async getAccessToken(correlationId?: string): Promise<string> {
+    if (this.config.singleUseToken === true) {
+      return this.fetchAccessToken(correlationId);
+    }
+
     if (
       this.#cachedToken !== null &&
       this.#cachedToken.expiresAt > Date.now()
@@ -668,6 +846,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
         (signal: AbortSignal) =>
           fetch(this.config.tokenUrl, {
             method: 'POST',
+            redirect: 'manual',
             signal,
             headers: {
               Accept: 'application/json',
@@ -681,6 +860,20 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       );
     } catch {
       throw new ProviderTransportError('oauth_token');
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new BankRedirectError(
+        this.providerId,
+        correlationId,
+        'oauth_token',
+        response.status,
+        extractLocationHost(
+          response.headers.get('location'),
+          this.config.tokenUrl,
+        ),
+      );
     }
 
     if (!response.ok) {
@@ -726,11 +919,13 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       throw tokenSchemaMismatch();
     }
 
-    const safetyMarginMs = Math.min(30_000, Math.floor(expiresIn * 100));
-    this.#cachedToken = {
-      value: accessToken,
-      expiresAt: Date.now() + expiresIn * 1000 - safetyMarginMs,
-    };
+    if (this.config.singleUseToken !== true) {
+      const safetyMarginMs = Math.min(30_000, Math.floor(expiresIn * 100));
+      this.#cachedToken = {
+        value: accessToken,
+        expiresAt: Date.now() + expiresIn * 1000 - safetyMarginMs,
+      };
+    }
     return accessToken;
   }
 

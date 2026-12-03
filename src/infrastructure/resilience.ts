@@ -1,5 +1,6 @@
 import {
   BankAdapterError,
+  BankRedirectError,
   BankSchemaMismatchError,
   CircuitOpenError,
   ConfigurationError,
@@ -66,7 +67,15 @@ function isNonRetryableError(error: unknown): boolean {
   if (
     error instanceof CircuitOpenError ||
     error instanceof ConfigurationError ||
-    error instanceof BankSchemaMismatchError
+    error instanceof BankSchemaMismatchError ||
+    error instanceof BankRedirectError
+  ) {
+    return true;
+  }
+
+  if (
+    error instanceof BankAdapterError &&
+    error.code === 'BANK_ENDPOINT_NOT_ALLOWED'
   ) {
     return true;
   }
@@ -213,7 +222,9 @@ export class CircuitBreaker {
       }
       return result;
     } catch (error: unknown) {
-      if (shouldRecordFailure(error)) {
+      const recordFailure =
+        !(error instanceof BankRedirectError) && shouldRecordFailure(error);
+      if (recordFailure) {
         if (isHalfOpenAttempt) {
           this.state = 'OPEN';
           this.openedAt = Date.now();

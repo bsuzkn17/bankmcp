@@ -174,6 +174,11 @@ function isGarantiRawBalance(value: unknown): value is GarantiRawBalance {
   );
 }
 
+export const GARANTI_READ_ONLY_POST_PATHS = Object.freeze([
+  '/balancesandmovements/accountinformation/account/v1/',
+  '/balancesandmovements/accountinformation/transaction/v1/gettransactions',
+] as const);
+
 export class GarantiBankAdapter extends OAuthBankAdapterBase {
   public constructor(
     config: OAuthAdapterConfig,
@@ -189,7 +194,16 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
         'Bank credentials are required when mock mode is disabled.',
       );
     }
-    super('garanti', 'Garanti BBVA', config, logger);
+    super(
+      'garanti',
+      'Garanti BBVA',
+      {
+        ...config,
+        singleUseToken: true,
+        readOnlyPostPaths: GARANTI_READ_ONLY_POST_PATHS,
+      },
+      logger,
+    );
   }
 
   protected override async fetchAccountsFromApi(
