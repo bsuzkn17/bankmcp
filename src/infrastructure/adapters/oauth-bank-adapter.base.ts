@@ -22,6 +22,7 @@ import type {
 } from '../../application/bank-adapter.port.js';
 import {
   CircuitBreaker,
+  hasNonRetryableProviderReasonCode,
   withRetry,
   withTimeout,
 } from '../resilience.js';
@@ -43,6 +44,7 @@ export interface OAuthAdapterConfig {
   failureThreshold: number;
   resetTimeoutMs: number;
   enableMockMode: boolean;
+  consentId?: string;
   singleUseToken?: boolean;
   readOnlyPostPaths?: readonly string[];
 }
@@ -205,7 +207,7 @@ class DetailedRateLimitError extends RateLimitError {
 
 const MAX_PROVIDER_ERROR_BODY_LENGTH = 8_192;
 const LABELED_SECRET_PATTERN =
-  /((?:client[_-]?id|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|password|passcode|credential|username|user[_-]?id|api[_-]?key)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi;
+  /((?:client[_-]?id|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|password|passcode|credential|username|user[_-]?id|api[_-]?key|consent[_-]?id)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -363,6 +365,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
         correlationId,
         (error) =>
           !(error instanceof BankRedirectError) &&
+          !hasNonRetryableProviderReasonCode(error) &&
           (error instanceof ProviderTransportError ||
             (error instanceof ProviderResponseError &&
               (error.statusCode === 429 || error.statusCode >= 500))),
@@ -445,6 +448,55 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     stage: ProviderRequestStage = 'bank_api',
   ): BankSchemaMismatchError {
     return new BankSchemaMismatchError(this.providerId, correlationId, stage);
+  }
+
+  protected providerServiceError(
+    correlationId: string | undefined,
+    providerError: ProviderErrorSummary | undefined,
+    providerStatusCode = 200,
+  ): BankAdapterError {
+    return new DetailedBankAdapterError(
+      this.providerId,
+      correlationId,
+      'bank_api',
+      providerStatusCode,
+      undefined,
+      providerError,
+    );
+  }
+
+  protected extractAllowlistedProviderError(
+    parsedBody: unknown,
+    additionalSecrets: readonly string[] = [],
+  ): ProviderErrorSummary | undefined {
+    if (!isPlainRecord(parsedBody)) {
+      return undefined;
+    }
+
+    const nestedResult = isPlainRecord(parsedBody.result)
+      ? parsedBody.result
+      : undefined;
+    const summary: ProviderErrorSummary = {};
+    for (const field of PROVIDER_ERROR_FIELDS) {
+      const rootCandidate =
+        field === 'reasonCode'
+          ? (parsedBody.reasonCode ?? parsedBody.ReasonCode)
+          : parsedBody[field];
+      const nestedCandidate =
+        nestedResult === undefined
+          ? undefined
+          : field === 'reasonCode'
+            ? (nestedResult.reasonCode ?? nestedResult.ReasonCode)
+            : nestedResult[field];
+      const value =
+        this.toAllowlistedValue(field, rootCandidate, additionalSecrets) ??
+        this.toAllowlistedValue(field, nestedCandidate, additionalSecrets);
+      if (value !== undefined) {
+        summary[field] = value;
+      }
+    }
+
+    return Object.keys(summary).length === 0 ? undefined : summary;
   }
 
   public listAccounts(
@@ -967,30 +1019,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       return undefined;
     }
 
-    if (!isPlainRecord(parsedBody)) {
-      return undefined;
-    }
-
-    const nestedResult = isPlainRecord(parsedBody.result)
-      ? parsedBody.result
-      : undefined;
-    const summary: ProviderErrorSummary = {};
-    for (const field of PROVIDER_ERROR_FIELDS) {
-      const value =
-        this.toAllowlistedValue(field, parsedBody[field], additionalSecrets) ??
-        (nestedResult === undefined
-          ? undefined
-          : this.toAllowlistedValue(
-              field,
-              nestedResult[field],
-              additionalSecrets,
-            ));
-      if (value !== undefined) {
-        summary[field] = value;
-      }
-    }
-
-    return Object.keys(summary).length === 0 ? undefined : summary;
+    return this.extractAllowlistedProviderError(parsedBody, additionalSecrets);
   }
 
   private toAllowlistedValue(
@@ -1026,6 +1055,7 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     for (const secret of [
       this.config.clientId,
       this.config.clientSecret,
+      this.config.consentId?.trim() ?? '',
       this.#cachedToken?.value ?? '',
       ...additionalSecrets,
     ]) {

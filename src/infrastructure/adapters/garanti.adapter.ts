@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   BankAccount,
   BankTransaction,
@@ -37,9 +38,14 @@ interface GarantiRawTransaction {
   referenceId: string;
 }
 
-interface GarantiRawBalance {
-  amount: number;
-  currencyCode: CurrencyCode;
+interface GarantiAccountLocator {
+  readonly unitNum: string;
+  readonly accountNum: string;
+}
+
+interface ParsedGarantiAccount {
+  readonly locator: GarantiAccountLocator;
+  readonly account: BankAccount;
 }
 
 const MOCK_ACCOUNTS: readonly GarantiRawAccount[] = [
@@ -130,20 +136,187 @@ function isCurrencyCode(value: unknown): value is CurrencyCode {
   return value === 'TRY' || value === 'USD' || value === 'EUR' || value === 'GBP';
 }
 
-function isGarantiRawAccount(value: unknown): value is GarantiRawAccount {
-  return (
-    isRecord(value) &&
-    typeof value.accountId === 'string' &&
-    typeof value.iban === 'string' &&
-    typeof value.accountName === 'string' &&
-    typeof value.accountType === 'string' &&
-    typeof value.balance === 'number' &&
-    Number.isFinite(value.balance) &&
-    isCurrencyCode(value.currencyCode) &&
-    typeof value.isActive === 'boolean' &&
-    typeof value.updatedAt === 'string' &&
-    !Number.isNaN(Date.parse(value.updatedAt))
-  );
+function normalizeCurrencyCode(value: unknown): CurrencyCode | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'TL') {
+    return 'TRY';
+  }
+  return isCurrencyCode(normalized) ? normalized : undefined;
+}
+
+function normalizeNumericIdentifier(value: unknown): string | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 ? String(value) : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
+}
+
+function parseNumericCode(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return Number(trimmed);
+    }
+  }
+  return undefined;
+}
+
+function parseBalanceAmount(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) {
+      return undefined;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function parseUpdatedAt(raw: Record<string, unknown>): Date | undefined {
+  for (const candidate of [raw.lastActivityDate, raw.accountInstanceId]) {
+    if (candidate === undefined) {
+      continue;
+    }
+    if (typeof candidate !== 'string' || candidate.trim().length === 0) {
+      return undefined;
+    }
+    const timestamp = Date.parse(candidate.trim());
+    if (!Number.isNaN(timestamp)) {
+      return new Date(timestamp);
+    }
+    return undefined;
+  }
+  return new Date(0);
+}
+
+export function deriveGarantiAccountId(
+  unitNum: string,
+  accountNum: string,
+): string {
+  return createHash('sha256')
+    .update(`garanti-ebs:v1:${unitNum}:${accountNum}`)
+    .digest('hex');
+}
+
+function parseGarantiEbsAccount(
+  value: unknown,
+): ParsedGarantiAccount | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const unitNum = normalizeNumericIdentifier(value.unitNum);
+  const accountNum = normalizeNumericIdentifier(value.accountNum);
+  const rawIban =
+    typeof value.IBAN === 'string'
+      ? value.IBAN.trim()
+      : typeof value.iban === 'string'
+        ? value.iban.trim()
+        : '';
+  const currency = normalizeCurrencyCode(value.currencyCode);
+  if (
+    unitNum === undefined ||
+    accountNum === undefined ||
+    rawIban.length === 0 ||
+    currency === undefined
+  ) {
+    return undefined;
+  }
+
+  if (!Array.isArray(value.balances) || value.balances.length === 0) {
+    return undefined;
+  }
+
+  let availableBalance: number | undefined;
+  let ledgerBalance: number | undefined;
+  for (const entry of value.balances) {
+    if (!isRecord(entry) || typeof entry.type !== 'string') {
+      return undefined;
+    }
+    const normalizedType = entry.type.trim().toLowerCase();
+    const amount = parseBalanceAmount(entry.Amount ?? entry.amount);
+    if (normalizedType.length === 0 || amount === undefined) {
+      return undefined;
+    }
+    if (normalizedType === 'availablebalance' && availableBalance === undefined) {
+      availableBalance = amount;
+    } else if (normalizedType === 'balance' && ledgerBalance === undefined) {
+      ledgerBalance = amount;
+    }
+  }
+
+  const selectedAmount = availableBalance ?? ledgerBalance;
+  if (selectedAmount === undefined) {
+    return undefined;
+  }
+
+  if (
+    value.productName !== undefined &&
+    typeof value.productName !== 'string'
+  ) {
+    return undefined;
+  }
+  if (
+    value.accountType !== undefined &&
+    typeof value.accountType !== 'string'
+  ) {
+    return undefined;
+  }
+
+  const accountType =
+    typeof value.accountType === 'string' && value.accountType.trim().length > 0
+      ? value.accountType.trim()
+      : 'ACCOUNT';
+  const productName =
+    typeof value.productName === 'string' ? value.productName.trim() : '';
+  const accountName =
+    productName.length > 0 ? productName : accountType;
+
+  let isActive = true;
+  if (typeof value.status === 'boolean') {
+    isActive = value.status;
+  } else if (typeof value.status === 'string') {
+    isActive = value.status.trim().toUpperCase() === 'A';
+  } else if (value.status !== undefined) {
+    return undefined;
+  }
+
+  const updatedAt = parseUpdatedAt(value);
+  if (updatedAt === undefined) {
+    return undefined;
+  }
+
+  const id = deriveGarantiAccountId(unitNum, accountNum);
+  return {
+    locator: { unitNum, accountNum },
+    account: {
+      id,
+      iban: rawIban,
+      maskedIban: maskIban(rawIban),
+      accountName,
+      accountType,
+      balance: {
+        amount: selectedAmount,
+        currency,
+      },
+      isActive,
+      updatedAt,
+    },
+  };
 }
 
 function isGarantiRawTransaction(
@@ -165,21 +338,17 @@ function isGarantiRawTransaction(
   );
 }
 
-function isGarantiRawBalance(value: unknown): value is GarantiRawBalance {
-  return (
-    isRecord(value) &&
-    typeof value.amount === 'number' &&
-    Number.isFinite(value.amount) &&
-    isCurrencyCode(value.currencyCode)
-  );
-}
+const GARANTI_ACCOUNT_INFO_PATH =
+  '/balancesandmovements/accountinformation/account/v1/';
 
 export const GARANTI_READ_ONLY_POST_PATHS = Object.freeze([
-  '/balancesandmovements/accountinformation/account/v1/',
+  GARANTI_ACCOUNT_INFO_PATH,
   '/balancesandmovements/accountinformation/transaction/v1/gettransactions',
 ] as const);
 
 export class GarantiBankAdapter extends OAuthBankAdapterBase {
+  readonly #accountLocatorMap = new Map<string, GarantiAccountLocator>();
+
   public constructor(
     config: OAuthAdapterConfig,
     logger: Logger = new Logger(),
@@ -213,12 +382,19 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       return MOCK_ACCOUNTS.map((account) => this.normalizeAccount(account));
     }
 
-    const response = await this.requestGet<unknown>('/accounts', undefined, correlationId);
-    if (!Array.isArray(response) || !response.every(isGarantiRawAccount)) {
-      throw this.schemaMismatch(correlationId);
-    }
+    const consentId = this.requireConsentId(correlationId);
+    const response = await this.requestReadOnlyPost<unknown>(
+      GARANTI_ACCOUNT_INFO_PATH,
+      { consentId },
+      correlationId,
+    );
+    const parsedAccounts = this.parseAccountInfoResponse(
+      response,
+      correlationId,
+    );
+    this.recordAccountLocators(parsedAccounts);
 
-    return response.map((account) => this.normalizeAccount(account));
+    return parsedAccounts.map((entry) => entry.account);
   }
 
   protected override async fetchAccountDetailsFromApi(
@@ -233,16 +409,7 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       return this.normalizeAccount(account);
     }
 
-    const response = await this.requestGet<unknown>(
-      `/accounts/${encodeURIComponent(accountId)}`,
-      undefined,
-      correlationId,
-    );
-    if (!isGarantiRawAccount(response)) {
-      throw this.schemaMismatch(correlationId);
-    }
-
-    return this.normalizeAccount(response);
+    return this.fetchSingleGarantiAccount(accountId, correlationId);
   }
 
   protected override async fetchAccountBalanceFromApi(
@@ -260,19 +427,171 @@ export class GarantiBankAdapter extends OAuthBankAdapterBase {
       };
     }
 
-    const response = await this.requestGet<unknown>(
-      `/accounts/${encodeURIComponent(accountId)}/balance`,
-      undefined,
+    const account = await this.fetchSingleGarantiAccount(
+      accountId,
       correlationId,
     );
-    if (!isGarantiRawBalance(response)) {
+    return account.balance;
+  }
+
+  private requireConsentId(correlationId?: string): string {
+    const consentId = this.config.consentId?.trim() ?? '';
+    if (consentId.length === 0) {
+      throw new ConfigurationError(
+        correlationId,
+        'BANK_GARANTI_CONSENT_ID is required for live Garanti API requests.',
+      );
+    }
+    return consentId;
+  }
+
+  private accountLookupError(
+    code: 'BANK_ACCOUNT_NOT_FOUND' | 'BANK_ACCOUNT_AMBIGUOUS',
+    correlationId?: string,
+  ): BankAdapterError {
+    return new BankAdapterError(this.providerId, correlationId, {
+      code,
+      message:
+        code === 'BANK_ACCOUNT_NOT_FOUND'
+          ? 'The requested bank account could not be found.'
+          : 'The requested bank account identifier matched multiple accounts.',
+    });
+  }
+
+  private parseAccountInfoResponse(
+    response: unknown,
+    correlationId?: string,
+  ): readonly ParsedGarantiAccount[] {
+    if (!isRecord(response)) {
       throw this.schemaMismatch(correlationId);
     }
 
-    return {
-      amount: response.amount,
-      currency: response.currencyCode,
-    };
+    const result = response.result;
+    if (isRecord(result)) {
+      const returnCode = parseNumericCode(result.returnCode);
+      const reasonCode = parseNumericCode(
+        result.reasonCode ?? result.ReasonCode,
+      );
+      if (returnCode !== undefined || reasonCode !== undefined) {
+        if (returnCode !== 200 || reasonCode !== 1) {
+          throw this.providerServiceError(
+            correlationId,
+            this.extractAllowlistedProviderError(response),
+            200,
+          );
+        }
+      } else if (result.code !== undefined || result.info !== undefined) {
+        throw this.providerServiceError(
+          correlationId,
+          this.extractAllowlistedProviderError(response),
+          200,
+        );
+      } else {
+        throw this.schemaMismatch(correlationId);
+      }
+    } else if (
+      (response.code !== undefined || response.info !== undefined) &&
+      response.accounts === undefined
+    ) {
+      throw this.providerServiceError(
+        correlationId,
+        this.extractAllowlistedProviderError(response),
+        200,
+      );
+    } else {
+      throw this.schemaMismatch(correlationId);
+    }
+
+    if (!Array.isArray(response.accounts)) {
+      throw this.schemaMismatch(correlationId);
+    }
+
+    const parsed: ParsedGarantiAccount[] = [];
+    for (const rawAccount of response.accounts) {
+      const account = parseGarantiEbsAccount(rawAccount);
+      if (account === undefined) {
+        throw this.schemaMismatch(correlationId);
+      }
+      parsed.push(account);
+    }
+
+    return parsed;
+  }
+
+  private recordAccountLocators(
+    entries: readonly ParsedGarantiAccount[],
+  ): void {
+    const counts = new Map<string, number>();
+    for (const entry of entries) {
+      counts.set(entry.account.id, (counts.get(entry.account.id) ?? 0) + 1);
+    }
+    for (const entry of entries) {
+      if (counts.get(entry.account.id) === 1) {
+        this.#accountLocatorMap.set(entry.account.id, entry.locator);
+      } else {
+        this.#accountLocatorMap.delete(entry.account.id);
+      }
+    }
+  }
+
+  private async fetchSingleGarantiAccount(
+    accountId: string,
+    correlationId?: string,
+  ): Promise<BankAccount> {
+    const consentId = this.requireConsentId(correlationId);
+    let locator = this.#accountLocatorMap.get(accountId);
+
+    if (locator === undefined) {
+      const listResponse = await this.requestReadOnlyPost<unknown>(
+        GARANTI_ACCOUNT_INFO_PATH,
+        { consentId },
+        correlationId,
+      );
+      const listedAccounts = this.parseAccountInfoResponse(
+        listResponse,
+        correlationId,
+      );
+      this.recordAccountLocators(listedAccounts);
+
+      const matches = listedAccounts.filter(
+        (entry) => entry.account.id === accountId,
+      );
+      if (matches.length === 0) {
+        throw this.accountLookupError('BANK_ACCOUNT_NOT_FOUND', correlationId);
+      }
+      if (matches.length > 1) {
+        throw this.accountLookupError('BANK_ACCOUNT_AMBIGUOUS', correlationId);
+      }
+      locator = matches[0]?.locator;
+      if (locator === undefined) {
+        throw this.accountLookupError('BANK_ACCOUNT_NOT_FOUND', correlationId);
+      }
+    }
+
+    const targetResponse = await this.requestReadOnlyPost<unknown>(
+      GARANTI_ACCOUNT_INFO_PATH,
+      {
+        consentId,
+        unitNum: locator.unitNum,
+        accountNum: locator.accountNum,
+      },
+      correlationId,
+    );
+    const targetAccounts = this.parseAccountInfoResponse(
+      targetResponse,
+      correlationId,
+    );
+    if (targetAccounts.length === 0) {
+      throw this.accountLookupError('BANK_ACCOUNT_NOT_FOUND', correlationId);
+    }
+    if (targetAccounts.length > 1) {
+      throw this.accountLookupError('BANK_ACCOUNT_AMBIGUOUS', correlationId);
+    }
+    const matched = targetAccounts[0];
+    if (matched === undefined || matched.account.id !== accountId) {
+      throw this.accountLookupError('BANK_ACCOUNT_NOT_FOUND', correlationId);
+    }
+    return matched.account;
   }
 
   protected override async fetchTransactionsFromApi(

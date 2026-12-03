@@ -195,14 +195,17 @@ describe('BankSchemaMismatchError', () => {
 
   it('is raised by the Garanti adapter and exposed in the MCP error envelope', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === 'POST') {
+      async (input: RequestInfo | URL) => {
+        if (String(input) === adapterConfig.tokenUrl) {
           return tokenPayload('garanti-schema-token');
         }
         return jsonResponse([{ unexpected: true }]);
       },
     );
-    const adapter = new GarantiBankAdapter(adapterConfig, new Logger('error'));
+    const adapter = new GarantiBankAdapter(
+      { ...adapterConfig, consentId: 'b2-schema-consent' },
+      new Logger('error'),
+    );
 
     await expect(adapter.listAccounts()).rejects.toBeInstanceOf(
       BankSchemaMismatchError,

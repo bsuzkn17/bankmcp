@@ -59,8 +59,61 @@ export function withTimeout<T>(
   ]).finally(() => clearTimeout(timer));
 }
 
+const NON_RETRYABLE_PROVIDER_REASON_CODES: ReadonlySet<number> = new Set([
+  2, 3, 4, 5, 6, 13,
+]);
+
+const NON_RETRYABLE_ADAPTER_ERROR_CODES: ReadonlySet<string> = new Set([
+  'BANK_ENDPOINT_NOT_ALLOWED',
+  'BANK_ACCOUNT_NOT_FOUND',
+  'BANK_ACCOUNT_AMBIGUOUS',
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function parseNumericCode(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return Number(trimmed);
+    }
+  }
+  return undefined;
+}
+
+function getProviderReasonCode(error: unknown): number | undefined {
+  if (!isRecord(error)) {
+    return undefined;
+  }
+
+  const directProviderError = isRecord(error.providerError)
+    ? error.providerError
+    : undefined;
+  const nestedDetails = isRecord(error.details) ? error.details : undefined;
+  const detailsProviderError =
+    nestedDetails !== undefined && isRecord(nestedDetails.providerError)
+      ? nestedDetails.providerError
+      : undefined;
+
+  const providerError = directProviderError ?? detailsProviderError;
+  if (providerError === undefined) {
+    return undefined;
+  }
+
+  return parseNumericCode(providerError.reasonCode);
+}
+
+export function hasNonRetryableProviderReasonCode(error: unknown): boolean {
+  const reasonCode = getProviderReasonCode(error);
+  return (
+    reasonCode !== undefined &&
+    NON_RETRYABLE_PROVIDER_REASON_CODES.has(reasonCode)
+  );
 }
 
 function isNonRetryableError(error: unknown): boolean {
@@ -75,8 +128,12 @@ function isNonRetryableError(error: unknown): boolean {
 
   if (
     error instanceof BankAdapterError &&
-    error.code === 'BANK_ENDPOINT_NOT_ALLOWED'
+    NON_RETRYABLE_ADAPTER_ERROR_CODES.has(error.code)
   ) {
+    return true;
+  }
+
+  if (hasNonRetryableProviderReasonCode(error)) {
     return true;
   }
 
@@ -223,7 +280,9 @@ export class CircuitBreaker {
       return result;
     } catch (error: unknown) {
       const recordFailure =
-        !(error instanceof BankRedirectError) && shouldRecordFailure(error);
+        !(error instanceof BankRedirectError) &&
+        !hasNonRetryableProviderReasonCode(error) &&
+        shouldRecordFailure(error);
       if (recordFailure) {
         if (isHalfOpenAttempt) {
           this.state = 'OPEN';
