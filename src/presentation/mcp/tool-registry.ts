@@ -331,9 +331,8 @@ export function createToolHandlers(
         ({ accountId, startDate, endDate, limit, offset }, correlationId) => {
           const filter: TransactionFilter = {
             accountId,
-            startDate:
-              startDate === undefined ? new Date(0) : new Date(startDate),
-            endDate: endDate === undefined ? new Date() : new Date(endDate),
+            ...(startDate === undefined ? {} : { startDate: new Date(startDate) }),
+            ...(endDate === undefined ? {} : { endDate: new Date(endDate) }),
             limit: limit ?? 20,
             offset: offset ?? 0,
           };

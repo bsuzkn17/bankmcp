@@ -52,6 +52,18 @@ export class ConfigurationError extends DomainError {
   }
 }
 
+export class ValidationError extends DomainError {
+  public constructor(correlationId?: string, message?: string) {
+    super(
+      'VALIDATION_ERROR',
+      message ?? 'The provided request parameters are invalid.',
+      400,
+      true,
+      correlationId,
+    );
+  }
+}
+
 export type BankProviderStage = 'oauth_token' | 'bank_api';
 
 export interface BankAdapterErrorVariant {

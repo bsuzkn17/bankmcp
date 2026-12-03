@@ -13,6 +13,7 @@ import {
   ConfigurationError,
   DomainError,
   RateLimitError,
+  ValidationError,
   type BankProviderStage,
   type SafeErrorJSON,
 } from '../../domain/errors.js';
@@ -423,7 +424,8 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
         error instanceof BankAdapterError ||
         error instanceof CircuitOpenError ||
         error instanceof ConfigurationError ||
-        error instanceof RateLimitError
+        error instanceof RateLimitError ||
+        error instanceof ValidationError
       ) {
         throw error;
       }
@@ -437,6 +439,69 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       providerId: this.providerId,
       error: sanitizeData(error.toSafeJSON()),
     });
+  }
+
+  /**
+   * Performs a lightweight, single-attempt OAuth token probe without caching
+   * the returned token or affecting the API circuit breaker.
+   */
+  protected async probeTokenEndpoint(correlationId?: string): Promise<void> {
+    if (
+      this.config.tokenUrl.trim().length === 0 ||
+      this.config.clientId.trim().length === 0 ||
+      this.config.clientSecret.trim().length === 0
+    ) {
+      throw new ConfigurationError(
+        correlationId,
+        'Bank OAuth token configuration is incomplete.',
+      );
+    }
+
+    try {
+      await this.fetchAccessToken(correlationId, { allowCache: false });
+    } catch (error: unknown) {
+      if (error instanceof ProviderResponseError) {
+        if (error.details.statusCode === 429) {
+          throw new DetailedRateLimitError(
+            error.details.retryAfterMs ?? 0,
+            correlationId,
+            error.details.stage,
+            error.details.statusCode,
+            error.details.statusText,
+            error.details.providerError,
+          );
+        }
+
+        throw new DetailedBankAdapterError(
+          this.providerId,
+          correlationId,
+          error.details.stage,
+          error.details.statusCode,
+          error.details.statusText,
+          error.details.providerError,
+        );
+      }
+
+      if (error instanceof ProviderTransportError) {
+        throw new DetailedBankAdapterError(
+          this.providerId,
+          correlationId,
+          error.stage,
+        );
+      }
+
+      if (
+        error instanceof BankRedirectError ||
+        error instanceof BankSchemaMismatchError ||
+        error instanceof BankAdapterError ||
+        error instanceof ConfigurationError ||
+        error instanceof RateLimitError
+      ) {
+        throw error;
+      }
+
+      throw new BankAdapterError(this.providerId, correlationId);
+    }
   }
 
   /**
@@ -627,7 +692,8 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       error instanceof BankAdapterError ||
       error instanceof CircuitOpenError ||
       error instanceof ConfigurationError ||
-      error instanceof RateLimitError
+      error instanceof RateLimitError ||
+      error instanceof ValidationError
     ) {
       return error;
     }
@@ -871,7 +937,10 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
     }
   }
 
-  private async fetchAccessToken(correlationId?: string): Promise<string> {
+  private async fetchAccessToken(
+    correlationId?: string,
+    options?: { allowCache?: boolean },
+  ): Promise<string> {
     const tokenParams = new URLSearchParams({
       grant_type: 'client_credentials',
       client_id: this.config.clientId,
@@ -971,7 +1040,10 @@ export abstract class OAuthBankAdapterBase implements IBankAdapter {
       throw tokenSchemaMismatch();
     }
 
-    if (this.config.singleUseToken !== true) {
+    if (
+      this.config.singleUseToken !== true &&
+      options?.allowCache !== false
+    ) {
       const safetyMarginMs = Math.min(30_000, Math.floor(expiresIn * 100));
       this.#cachedToken = {
         value: accessToken,

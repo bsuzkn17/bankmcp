@@ -6,6 +6,7 @@ import {
   ConfigurationError,
   DomainError,
   RateLimitError,
+  ValidationError,
 } from '../domain/errors.js';
 
 export interface RetryOptions {
@@ -60,7 +61,7 @@ export function withTimeout<T>(
 }
 
 const NON_RETRYABLE_PROVIDER_REASON_CODES: ReadonlySet<number> = new Set([
-  2, 3, 4, 5, 6, 13,
+  2, 3, 4, 5, 6, 13, 18, 21, 30,
 ]);
 
 const NON_RETRYABLE_ADAPTER_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -120,6 +121,7 @@ function isNonRetryableError(error: unknown): boolean {
   if (
     error instanceof CircuitOpenError ||
     error instanceof ConfigurationError ||
+    error instanceof ValidationError ||
     error instanceof BankSchemaMismatchError ||
     error instanceof BankRedirectError
   ) {
@@ -281,6 +283,7 @@ export class CircuitBreaker {
     } catch (error: unknown) {
       const recordFailure =
         !(error instanceof BankRedirectError) &&
+        !(error instanceof ValidationError) &&
         !hasNonRetryableProviderReasonCode(error) &&
         shouldRecordFailure(error);
       if (recordFailure) {

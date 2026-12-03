@@ -1,4 +1,4 @@
-export type CurrencyCode = 'TRY' | 'USD' | 'EUR' | 'GBP';
+export type CurrencyCode = 'TRY' | 'USD' | 'EUR' | 'GBP' | 'UNKNOWN';
 
 export interface Money {
   amount: number;
@@ -29,8 +29,8 @@ export interface BankTransaction {
 
 export interface TransactionFilter {
   accountId: string;
-  startDate: Date;
-  endDate: Date;
+  startDate?: Date;
+  endDate?: Date;
   limit: number;
   offset: number;
 }
