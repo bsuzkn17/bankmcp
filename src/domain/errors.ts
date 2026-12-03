@@ -52,18 +52,111 @@ export class ConfigurationError extends DomainError {
   }
 }
 
+export class ValidationError extends DomainError {
+  public constructor(correlationId?: string, message?: string) {
+    super(
+      'VALIDATION_ERROR',
+      message ?? 'The provided request parameters are invalid.',
+      400,
+      true,
+      correlationId,
+    );
+  }
+}
+
+export type BankProviderStage = 'oauth_token' | 'bank_api';
+
+export interface BankAdapterErrorVariant {
+  code: string;
+  message: string;
+}
+
+const DEFAULT_BANK_ADAPTER_ERROR_VARIANT: BankAdapterErrorVariant = {
+  code: 'BANK_ADAPTER_ERROR',
+  message: 'The bank provider request failed.',
+};
+
 export class BankAdapterError extends DomainError {
   public constructor(
     public readonly providerId: string,
     correlationId?: string,
+    variant: BankAdapterErrorVariant = DEFAULT_BANK_ADAPTER_ERROR_VARIANT,
   ) {
-    super(
-      'BANK_ADAPTER_ERROR',
-      'The bank provider request failed.',
-      502,
-      true,
-      correlationId,
-    );
+    super(variant.code, variant.message, 502, true, correlationId);
+  }
+}
+
+export interface BankSchemaMismatchErrorJSON extends SafeErrorJSON {
+  stage: BankProviderStage;
+  providerStatusCode?: number;
+  providerStatusText?: string;
+}
+
+/**
+ * Raised when a provider response cannot be parsed or does not match the
+ * schema the adapter expects. It remains a BankAdapterError for callers.
+ */
+export class BankSchemaMismatchError extends BankAdapterError {
+  public constructor(
+    providerId: string,
+    correlationId: string | undefined,
+    public readonly stage: BankProviderStage,
+    public readonly providerStatusCode?: number,
+    public readonly providerStatusText?: string,
+  ) {
+    super(providerId, correlationId, {
+      code: 'BANK_SCHEMA_MISMATCH',
+      message: 'The bank provider response did not match the expected schema.',
+    });
+  }
+
+  public override toSafeJSON(): BankSchemaMismatchErrorJSON {
+    return {
+      ...super.toSafeJSON(),
+      stage: this.stage,
+      ...(this.providerStatusCode === undefined
+        ? {}
+        : { providerStatusCode: this.providerStatusCode }),
+      ...(this.providerStatusText === undefined
+        ? {}
+        : { providerStatusText: this.providerStatusText }),
+    };
+  }
+}
+
+export interface BankRedirectErrorJSON extends SafeErrorJSON {
+  stage: BankProviderStage;
+  providerStatusCode: number;
+  locationHost?: string;
+}
+
+/**
+ * Raised when a bank provider responds with an HTTP 3xx redirect.
+ * Redirects are never followed and response bodies are never read.
+ */
+export class BankRedirectError extends BankAdapterError {
+  public constructor(
+    providerId: string,
+    correlationId: string | undefined,
+    public readonly stage: BankProviderStage,
+    public readonly providerStatusCode: number,
+    public readonly locationHost?: string,
+  ) {
+    super(providerId, correlationId, {
+      code: 'BANK_REDIRECT_ERROR',
+      message: 'The bank provider returned an unexpected redirect response.',
+    });
+  }
+
+  public override toSafeJSON(): BankRedirectErrorJSON {
+    return {
+      ...super.toSafeJSON(),
+      stage: this.stage,
+      providerStatusCode: this.providerStatusCode,
+      ...(this.locationHost === undefined
+        ? {}
+        : { locationHost: this.locationHost }),
+    };
   }
 }
 

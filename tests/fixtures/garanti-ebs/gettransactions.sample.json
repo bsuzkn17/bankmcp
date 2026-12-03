@@ -1,0 +1,485 @@
+{
+  "result": {
+    "returnCode": 200,
+    "reasonCode": 1,
+    "messageText": "Basarili"
+  },
+  "transactions": [
+    {
+      "customerNum": 45245447,
+      "customerName": "DURU LTD ",
+      "VKN": 1194136989,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "currencyCode": "TL",
+      "IBAN": "TR620006200029500006291296",
+      "activityDate": "2020-12-25",
+      "valueDate": "2020-12-28",
+      "txnCreditDebitIndicator": "A",
+      "amount": 1250.67,
+      "balanceAfterTransaction": 9836180.2,
+      "explanation": "00000",
+      "transactionId": "WPDT",
+      "clasificationCode": "NDTS",
+      "corrVKN": "1518410029",
+      "corrTCKN": null,
+      "corrCustomerNum": 45271413,
+      "transactionReferenceId": "2020-12-25T16:13:36.688516",
+      "transactionInstanceId": "2020-12-25T16:13:36.862988",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": "6287369",
+            "corrUnitNum": "295",
+            "corrIBAN": "TR700006200029500006287369"
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": "DURU LTD "
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "DTS",
+          "enrichmentValue": {
+            "moduleName": "DTS",
+            "firmOriginalText": "",
+            "relatedInvText1": ""
+          }
+        },
+        {
+          "enrichmentCode": "DEK",
+          "enrichmentValue": {
+            "moduleName": "DEK",
+            "detailText": ""
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45248653,
+      "customerName": "DURU LTD ",
+      "VKN": 1924326460,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291335,
+      "currencyCode": null,
+      "IBAN": "TR760006200029500006291335",
+      "activityDate": "2020-11-04",
+      "valueDate": "2020-11-04",
+      "txnCreditDebitIndicator": "B",
+      "amount": 20,
+      "balanceAfterTransaction": 1071.46,
+      "explanation": "MAAS ODEMESI",
+      "transactionId": "ELMS",
+      "clasificationCode": "MAAS",
+      "corrVKN": "1194136989",
+      "corrTCKN": null,
+      "corrCustomerNum": 45245447,
+      "transactionReferenceId": "2020-12-25T13:31:16.79895",
+      "transactionInstanceId": "2020-12-25T13:44:38.453646",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": "6291296",
+            "corrUnitNum": "295",
+            "corrIBAN": "TR620006200029500006291296"
+          }
+        },
+        {
+          "enrichmentCode": "DEK",
+          "enrichmentValue": {
+            "moduleName": "DEK",
+            "detailText": ""
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "MAAS",
+          "enrichmentValue": {
+            "moduleName": "MAAS",
+            "firmOriginalText1": "TR10200SCAN008033",
+            "txnId": "",
+            "ustrId": ""
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": "DURU LTD "
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45245447,
+      "customerName": "DURU LTD ",
+      "VKN": 1194136989,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "currencyCode": "TL",
+      "IBAN": "TR620006200029500006291296",
+      "activityDate": "2020-12-25",
+      "valueDate": "2020-12-25",
+      "txnCreditDebitIndicator": "B",
+      "amount": 38.55,
+      "balanceAfterTransaction": 9835022.59,
+      "explanation": "Para Transferi",
+      "transactionId": "ELMP",
+      "clasificationCode": "NTHE",
+      "corrVKN": "1472052328",
+      "corrTCKN": null,
+      "corrCustomerNum": 45263420,
+      "transactionReferenceId": "2020-12-25T14:17:12.094419",
+      "transactionInstanceId": "2020-12-25T14:17:12.179689",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": "6288869",
+            "corrUnitNum": "295",
+            "corrIBAN": "TR190006200029500006288869"
+          }
+        },
+        {
+          "enrichmentCode": "THE",
+          "enrichmentValue": {
+            "moduleName": "THE",
+            "firmOriginalText1": "202012300145504",
+            "txnId": "",
+            "ustrId": ""
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": "DURU LTD "
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "DEK",
+          "enrichmentValue": {
+            "moduleName": "DEK",
+            "detailText": ""
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45195461,
+      "customerName": "DURU LTD ",
+      "VKN": 1981497602,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 9805200,
+      "currencyCode": null,
+      "IBAN": "TR630006200029500009805200",
+      "activityDate": "2020-10-27",
+      "valueDate": "2020-10-27",
+      "txnCreditDebitIndicator": "B",
+      "amount": 179,
+      "balanceAfterTransaction": 2221,
+      "explanation": "0502956073357    Ref. HavaleCJ EUROPE GMBH",
+      "transactionId": "XG05",
+      "clasificationCode": "???",
+      "corrVKN": null,
+      "corrTCKN": null,
+      "corrCustomerNum": null,
+      "transactionReferenceId": "2020-12-25T15:21:16.76825",
+      "transactionInstanceId": "2020-12-25T15:31:16.76825",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": null,
+            "corrUnitNum": null,
+            "corrIBAN": "TR240009200000000002014033"
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": null
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "K",
+            "productCode": "DTHSFTI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "DIM",
+          "enrichmentValue": {
+            "moduleName": "DIM",
+            "firmOriginalText1": "USD 200030009940601",
+            "ustrId": "PAYR:00023111544/BENR:REF.BFO1//BARLAS EITIM DANMANLK BILG. HIZM. T"
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45245447,
+      "customerName": "DURU LTD ",
+      "VKN": 1194136989,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "currencyCode": "TL",
+      "IBAN": "TR620006200029500006291296",
+      "activityDate": "2020-12-25",
+      "valueDate": "2020-12-25",
+      "txnCreditDebitIndicator": "B",
+      "amount": 0.92,
+      "balanceAfterTransaction": 9834929.53,
+      "explanation": "KESINTI VE EKLERI-DOVIZ ISLEMLERI",
+      "transactionId": "GCD1",
+      "clasificationCode": "NCOM",
+      "corrVKN": null,
+      "corrTCKN": null,
+      "corrCustomerNum": null,
+      "transactionReferenceId": "2020-12-25T14:19:39.629065",
+      "transactionInstanceId": "2020-12-25T14:19:40.56661",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": null
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45245447,
+      "customerName": "DURU LTD ",
+      "VKN": 1194136989,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "currencyCode": "TL",
+      "IBAN": "TR620006200029500006291296",
+      "activityDate": "2020-12-25",
+      "valueDate": "2020-12-25",
+      "txnCreditDebitIndicator": "B",
+      "amount": 92.14,
+      "balanceAfterTransaction": 9834930.45,
+      "explanation": "INT DOVIZ ALIS  6291296 - 6153564 EUR:9.21410",
+      "transactionId": "GCD1",
+      "clasificationCode": "??",
+      "corrVKN": "1194136989",
+      "corrTCKN": null,
+      "corrCustomerNum": 45245447,
+      "transactionReferenceId": "2020-12-25T14:19:39.629065",
+      "transactionInstanceId": "2020-12-25T14:19:40.450429",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": "DURU LTD "
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "DOV",
+          "enrichmentValue": {
+            "moduleName": "DOV",
+            "processRate": "9.214100"
+          }
+        },
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": "6153564",
+            "corrUnitNum": "295",
+            "corrIBAN": "TR400006200029500006153564"
+          }
+        }
+      ]
+    },
+    {
+      "customerNum": 45245447,
+      "customerName": "DURU LTD ",
+      "VKN": 1194136989,
+      "TCKN": null,
+      "productId": "9d5de526-e32c-5cc7-81ce-545b93ade759",
+      "unitNum": 295,
+      "accountNum": 6291296,
+      "currencyCode": "TL",
+      "IBAN": "TR620006200029500006291296",
+      "activityDate": "2020-12-25",
+      "valueDate": "2020-12-25",
+      "txnCreditDebitIndicator": "B",
+      "amount": 560.7,
+      "balanceAfterTransaction": 9835061.14,
+      "explanation": "Para Transferi ELMP-EFT                             - 0140008",
+      "transactionId": "ELMP",
+      "clasificationCode": "NTHE",
+      "corrVKN": null,
+      "corrTCKN": null,
+      "corrCustomerNum": null,
+      "transactionReferenceId": "2020-12-25T14:15:14.008745",
+      "transactionInstanceId": "2020-12-25T14:15:14.440521",
+      "enrichmentInformation": [
+        {
+          "enrichmentCode": "CORRACNT",
+          "enrichmentValue": {
+            "moduleName": "CORRACNT",
+            "productType": "Account",
+            "corrAccountNum": null,
+            "corrUnitNum": null,
+            "corrIBAN": "TR470004600036888000060447"
+          }
+        },
+        {
+          "enrichmentCode": "THE",
+          "enrichmentValue": {
+            "moduleName": "THE",
+            "firmOriginalText1": "202012061215036",
+            "txnId": "",
+            "ustrId": ""
+          }
+        },
+        {
+          "enrichmentCode": "MUS",
+          "enrichmentValue": {
+            "moduleName": "MUS",
+            "nameSurnameText": "DURU LTD ",
+            "corrNameSurnameText": "HAN LTD "
+          }
+        },
+        {
+          "enrichmentCode": "HES",
+          "enrichmentValue": {
+            "moduleName": "HES",
+            "accountMainType": "M",
+            "accSubType": "S",
+            "accType": "A",
+            "productCode": "VDSTDUI",
+            "subProductCode": ""
+          }
+        },
+        {
+          "enrichmentCode": "EFT",
+          "enrichmentValue": {
+            "moduleName": "EFT",
+            "corrBankNum": "46",
+            "corrUnitNum": "90001",
+            "corrBankCityNum": "999",
+            "referenceNum": "140008",
+            "valueDate": "20201225",
+            "msgType": "KRED",
+            "senderIBANEFT": "TR620006200029500006291296",
+            "receiverIBANEFT": "TR470004600036888000060447",
+            "senderName": "DURU LTD",
+            "receiverName": " HAN LTD ",
+            "remark": "TRANSFER ELMP-EFT",
+            "senderVKN": "1194136989",
+            "corrAccountNum": "TR620006200029500006291296",
+            "corrGoAddress": "TR470004600036888000060447",
+            "rejectedDate": null,
+            "rejectedCode": null,
+            "rejectedMsgReferenceNum": null
+          }
+        },
+        {
+          "enrichmentCode": "DEK",
+          "enrichmentValue": {
+            "moduleName": "DEK",
+            "detailText": ""
+          }
+        }
+      ]
+    }
+  ]
+}

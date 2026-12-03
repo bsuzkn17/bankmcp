@@ -28,12 +28,83 @@ export function maskTckn(tckn: string): string {
   return `${'*'.repeat(Math.max(digits.length - 2, 0))}${lastTwo}`;
 }
 
+/**
+ * Luhn (mod 10) checksum. Used as a gate so that long numeric references
+ * (transaction ids, EFT references) are not mistaken for card numbers.
+ */
+export function isLuhnValid(digits: string): boolean {
+  if (!/^\d+$/.test(digits)) {
+    return false;
+  }
+
+  let sum = 0;
+  let shouldDouble = false;
+  for (let index = digits.length - 1; index >= 0; index -= 1) {
+    let digit = Number(digits.charAt(index));
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) {
+        digit -= 9;
+      }
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+
+  return sum % 10 === 0;
+}
+
+function maskCardCandidate(match: string): string {
+  const digits = match.replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19 || !isLuhnValid(digits)) {
+    return match;
+  }
+  return maskCardNumber(match);
+}
+
 export function sanitizeText(input: string): string {
   return input
     .replace(BEARER_PATTERN, `Bearer ${REDACTED}`)
     .replace(JWT_PATTERN, REDACTED)
     .replace(IBAN_PATTERN, maskIban)
-    .replace(CARD_PATTERN, (match) => maskCardNumber(match));
+    .replace(CARD_PATTERN, maskCardCandidate);
+}
+
+const DEFAULT_UNTRUSTED_TEXT_LENGTH = 512;
+const MAX_UNTRUSTED_TEXT_LENGTH = 2_048;
+// ASCII (C0 + DEL) and C1 control characters are replaced with a space.
+const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g;
+// Zero-width / invisible formatting characters are removed.
+const INVISIBLE_CHARS = /[\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+// Bidirectional embedding, override and isolate characters are removed.
+const BIDI_CHARS = /[\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * Neutralizes untrusted provider text: strips control, zero-width and bidi
+ * formatting characters, collapses whitespace and bounds the length. This
+ * reduces the attack surface of provider-supplied text; it is not, on its
+ * own, a guarantee against prompt injection.
+ */
+export function sanitizeUntrustedText(
+  value: string,
+  maxLength: number = DEFAULT_UNTRUSTED_TEXT_LENGTH,
+): string {
+  const limit =
+    Number.isInteger(maxLength) && maxLength > 0
+      ? Math.min(maxLength, MAX_UNTRUSTED_TEXT_LENGTH)
+      : DEFAULT_UNTRUSTED_TEXT_LENGTH;
+
+  const normalized = value
+    .replace(CONTROL_CHARS, ' ')
+    .replace(INVISIBLE_CHARS, '')
+    .replace(BIDI_CHARS, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const codePoints = Array.from(normalized);
+  return codePoints.length > limit
+    ? codePoints.slice(0, limit).join('').trimEnd()
+    : normalized;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +115,95 @@ function isSensitiveKey(key: string): boolean {
   return /(?:access_token|refresh_token|client_secret|password|authorization|token|secret|apikey)/i.test(
     key,
   );
+}
+
+type PiiKeyRule = 'iban' | 'card' | 'id' | 'redact' | 'none';
+
+// Normalized form: lower case, `_` and `-` removed.
+const PII_REDACT_KEYS: ReadonlySet<string> = new Set([
+  'customername',
+  'namesurnametext',
+  'corrnamesurnametext',
+  'sendername',
+  'receivername',
+  'corrgoaddress',
+  'consentid',
+]);
+const PII_IBAN_KEYS: ReadonlySet<string> = new Set([
+  'iban',
+  'corriban',
+  'senderibaneft',
+  'receiveribaneft',
+]);
+const PII_ID_KEYS: ReadonlySet<string> = new Set([
+  'customernum',
+  'corrcustomernum',
+  'vkn',
+  'corrvkn',
+  'sendervkn',
+  'tckn',
+  'corrtckn',
+]);
+
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[_-]/g, '');
+}
+
+function keyTokens(key: string): readonly string[] {
+  return key
+    .split(/[_\-\s.]+|(?<=[a-z0-9])(?=[A-Z])/)
+    .filter((token) => token.length > 0)
+    .map((token) => token.toLowerCase());
+}
+
+function classifyExplicitPiiKey(key: string): PiiKeyRule {
+  const normalized = normalizeKey(key);
+  if (PII_REDACT_KEYS.has(normalized)) {
+    return 'redact';
+  }
+  if (PII_ID_KEYS.has(normalized)) {
+    return 'id';
+  }
+  if (PII_IBAN_KEYS.has(normalized)) {
+    return 'iban';
+  }
+  return 'none';
+}
+
+function classifyPiiKey(key: string): PiiKeyRule {
+  if (key.length === 0) {
+    return 'none';
+  }
+
+  const explicitRule = classifyExplicitPiiKey(key);
+  if (explicitRule !== 'none') {
+    return explicitRule;
+  }
+
+  const tokens = keyTokens(key);
+  if (tokens.includes('iban')) {
+    return 'iban';
+  }
+  if (tokens.includes('card') || tokens.includes('pan')) {
+    return 'card';
+  }
+  if (tokens.includes('tckn') || tokens.includes('identity')) {
+    return 'id';
+  }
+  return 'none';
+}
+
+function maskByRule(rule: Exclude<PiiKeyRule, 'none'>, value: string): string {
+  switch (rule) {
+    case 'redact':
+      return REDACTED;
+    case 'iban':
+      return maskIban(value);
+    case 'card':
+      return maskCardNumber(value);
+    case 'id':
+      return maskTckn(value);
+  }
 }
 
 function sanitizeValue(
@@ -57,17 +217,21 @@ function sanitizeValue(
     return REDACTED;
   }
 
+  const piiRule = classifyPiiKey(key);
+
   if (typeof value === 'string') {
-    if (/iban/i.test(key)) {
-      return maskIban(value);
+    return piiRule === 'none' ? sanitizeText(value) : maskByRule(piiRule, value);
+  }
+
+  if (typeof value === 'number') {
+    // Numeric values are masked only for explicitly listed PII keys, so that
+    // counters such as `cardCount` keep their numeric value.
+    const numericRule = classifyExplicitPiiKey(key);
+    if (numericRule !== 'none') {
+      return Number.isFinite(value)
+        ? maskByRule(numericRule, String(value))
+        : REDACTED;
     }
-    if (/(?:card|pan)/i.test(key)) {
-      return maskCardNumber(value);
-    }
-    if (/(?:tckn|identity)/i.test(key)) {
-      return maskTckn(value);
-    }
-    return sanitizeText(value);
   }
 
   if (typeof value !== 'object' || value === null) {

@@ -26,6 +26,9 @@ async function startServer(): Promise<void> {
         ...(config.BANK_GARANTI_SCOPE.trim().length === 0
           ? {}
           : { scope: config.BANK_GARANTI_SCOPE }),
+        ...(config.BANK_GARANTI_CONSENT_ID.trim().length === 0
+          ? {}
+          : { consentId: config.BANK_GARANTI_CONSENT_ID.trim() }),
         timeoutMs: config.API_REQUEST_TIMEOUT_MS,
         failureThreshold: config.CIRCUIT_BREAKER_FAILURE_THRESHOLD,
         resetTimeoutMs: config.CIRCUIT_BREAKER_RESET_TIMEOUT_MS,

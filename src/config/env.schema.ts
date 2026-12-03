@@ -48,6 +48,7 @@ const envSchema = z
     BANK_GARANTI_TOKEN_URL: httpsUrl.default(GARANTI_TOKEN_URL),
     BANK_GARANTI_REDIRECT_URI: optionalUrl,
     BANK_GARANTI_SCOPE: z.string().default(''),
+    BANK_GARANTI_CONSENT_ID: z.string().default(''),
   })
   .strict();
 
@@ -112,6 +113,7 @@ export function parseEnv(env: NodeJS.ProcessEnv): EnvConfig {
     BANK_GARANTI_TOKEN_URL: resolvedEnv.BANK_GARANTI_TOKEN_URL,
     BANK_GARANTI_REDIRECT_URI: resolvedEnv.BANK_GARANTI_REDIRECT_URI,
     BANK_GARANTI_SCOPE: resolvedEnv.BANK_GARANTI_SCOPE,
+    BANK_GARANTI_CONSENT_ID: resolvedEnv.BANK_GARANTI_CONSENT_ID,
   });
 
   if (!result.success) {
